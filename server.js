@@ -124,8 +124,8 @@ function makeServer() {
       }
 
       try {
-        const const statusUrl = `${VIDEO_API_URL.replace(/\/$/, "")}/${encodeURIComponent(job_id)}`; = `${VIDEO_API_URL.replace(/\\/$/, "")}/${encodeURIComponent(job_id)}`;
-        const response = await fetch(const statusUrl = `${VIDEO_API_URL.replace(/\/$/, "")}/${encodeURIComponent(job_id)}`;, {
+       const statusUrl = `${VIDEO_API_URL.replace(/\/$/, "")}/${encodeURIComponent(job_id)}`;
+       const response = await fetch(statusUrl, {
           headers: { "Authorization": `Bearer ${VIDEO_API_KEY}` }
         });
         const raw = await response.text();
