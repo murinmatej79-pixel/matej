@@ -1,0 +1,17 @@
+{
+  "name": "roblox-video-creator-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "express": "^5.1.0",
+    "zod": "^4.1.12"
+  }
+}
