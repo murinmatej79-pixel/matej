@@ -1,5 +1,5 @@
+
 import express from "express";
-import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
@@ -8,102 +8,130 @@ const app = express();
 app.use(express.json({ limit: "1mb" }));
 
 const PORT = Number(process.env.PORT || 3000);
-const VIDEO_API_URL = process.env.VIDEO_API_URL;
-const VIDEO_API_KEY = process.env.VIDEO_API_KEY;
+const API_URL = "https://api.dev.runwayml.com/v1";
+const API_KEY = process.env.VIDEO_API_KEY;
+const API_VERSION = "2024-11-06";
 
 app.get("/", (_req, res) => {
-  res.type("text").send("Roblox Video Creator MCP server is running.");
+  res.send("Roblox Video Creator MCP is running!");
 });
 
 app.get("/health", (_req, res) => {
   res.json({
     ok: true,
-    service: "roblox-video-creator-mcp",
-    videoProviderConfigured: Boolean(VIDEO_API_URL && VIDEO_API_KEY)
+    service: "roblox-video-creator",
+    videoProviderConfigured: Boolean(API_KEY)
   });
 });
+
+async function runwayRequest(path, options = {}) {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${API_KEY}`,
+      "X-Runway-Version": API_VERSION,
+      "Content-Type": "application/json",
+      ...options.headers
+    }
+  });
+
+  const raw = await response.text();
+  let data;
+
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    data = { message: raw };
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      `Runway HTTP ${response.status}: ${JSON.stringify(data).slice(0, 1500)}`
+    );
+  }
+
+  return data;
+}
 
 function makeServer() {
   const server = new McpServer({
     name: "roblox-video-creator",
-    version: "0.1.0"
+    version: "1.0.0"
   });
 
   server.tool(
     "create_roblox_video",
-    "Submit a Roblox-style animated video request to the configured video provider. Requires a compatible provider adapter configured by the server owner.",
+    "Create a Roblox-inspired animated video using Runway.",
     {
-      story: z.string().min(10).max(5000).describe("Story idea and plot"),
-      duration_seconds: z.number().int().min(10).max(120).default(60),
-      visual_style: z.string().max(500).default("Roblox-inspired blocky 3D cinematic animation"),
-      aspect_ratio: z.enum(["9:16", "16:9", "1:1"]).default("9:16"),
+      story: z.string().min(10).max(5000),
+      duration_seconds: z.union([
+        z.literal(5),
+        z.literal(10)
+      ]).default(5),
+      aspect_ratio: z.enum([
+        "9:16",
+        "16:9",
+        "1:1"
+      ]).default("9:16"),
       language: z.string().max(40).default("English")
     },
-    async ({ story, duration_seconds, visual_style, aspect_ratio, language }) => {
-      if (!VIDEO_API_URL || !VIDEO_API_KEY) {
+    async ({ story, duration_seconds, aspect_ratio, language }) => {
+      if (!API_KEY) {
         return {
           isError: true,
           content: [{
             type: "text",
-            text: "The MCP server is online, but video generation is not configured yet. The server owner must connect a video-generation provider and set VIDEO_API_URL and VIDEO_API_KEY in the hosting environment. Do not paste API keys into Claude chat."
+            text: "VIDEO_API_KEY is missing in Render Environment."
           }]
         };
       }
 
       try {
-        const response = await fetch(VIDEO_API_URL, {
+        const ratio = {
+          "9:16": "720:1280",
+          "16:9": "1280:720",
+          "1:1": "960:960"
+        }[aspect_ratio];
+
+        const prompt = [
+          "Create an original Roblox-inspired blocky 3D cinematic animation.",
+          `Story: ${story}`,
+          "Use colorful Roblox-style avatars and detailed game environments.",
+          "Keep character appearances consistent.",
+          "Use cinematic camera movements and smooth scene transitions.",
+          `Language for any requested dialogue: ${language}.`,
+          "Make the result suitable for a general audience."
+        ].join("\n");
+
+        const data = await runwayRequest("/text_to_video", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${VIDEO_API_KEY}`
-          },
           body: JSON.stringify({
-            prompt: [
-              "Create an original Roblox-inspired blocky 3D animated video.",
-              `Story: ${story}`,
-              `Duration: ${duration_seconds} seconds.`,
-              `Visual style: ${visual_style}.`,
-              `Aspect ratio: ${aspect_ratio}.`,
-              `Spoken language and subtitles: ${language}.`,
-              "Keep character appearance consistent across all shots. Use clear scene transitions, expressive avatars, and readable subtitles."
-            ].join("\n"),
-            duration_seconds,
-            aspect_ratio
+            model: "seedance2_5",
+            promptText: prompt,
+            duration: duration_seconds,
+            ratio
           })
         });
-
-        const raw = await response.text();
-        let data;
-        try { data = JSON.parse(raw); } catch { data = { raw }; }
-
-        if (!response.ok) {
-          return {
-            isError: true,
-            content: [{
-              type: "text",
-              text: `Video provider returned HTTP ${response.status}: ${JSON.stringify(data).slice(0, 2500)}`
-            }]
-          };
-        }
 
         return {
           content: [{
             type: "text",
             text: [
-              "Video job submitted.",
-              `Job ID: ${data.id ?? data.job_id ?? "Not returned"}`,
-              `Status: ${data.status ?? "submitted"}`,
-              `Output URL: ${data.output_url ?? data.url ?? "Not available yet"}`,
-              "",
-              "Provider response:",
-              JSON.stringify(data).slice(0, 3500)
+              "Video generation submitted!",
+              `Job ID: ${data.id}`,
+              `Status: ${data.status}`,
+              "Use get_video_job_status to check progress."
             ].join("\n")
           }]
         };
+
       } catch (error) {
         return {
           isError: true,
-          content: [{ type: "text", text: `Could not contact video provider: ${error.message}` }]
+          content: [{
+            type: "text",
+            text: error.message
+          }]
         };
       }
     }
@@ -111,35 +139,40 @@ function makeServer() {
 
   server.tool(
     "get_video_job_status",
-    "Check the status of a previously submitted video job. Requires a compatible provider status endpoint.",
+    "Check the status and output of a Runway video generation.",
     {
       job_id: z.string().min(1).max(300)
     },
     async ({ job_id }) => {
-      if (!VIDEO_API_URL || !VIDEO_API_KEY) {
+      if (!API_KEY) {
         return {
           isError: true,
-          content: [{ type: "text", text: "Video provider is not configured on this server yet." }]
+          content: [{
+            type: "text",
+            text: "VIDEO_API_KEY is missing."
+          }]
         };
       }
 
       try {
-       const statusUrl = `${VIDEO_API_URL.replace(/\/$/, "")}/${encodeURIComponent(job_id)}`;
-       const response = await fetch(statusUrl, {
-          headers: { "Authorization": `Bearer ${VIDEO_API_KEY}` }
-        });
-        const raw = await response.text();
-        if (!response.ok) {
-          return {
-            isError: true,
-            content: [{ type: "text", text: `Status check failed with HTTP ${response.status}: ${raw.slice(0, 2000)}` }]
-          };
-        }
-        return { content: [{ type: "text", text: raw.slice(0, 4000) }] };
+        const data = await runwayRequest(
+          `/tasks/${encodeURIComponent(job_id)}`
+        );
+
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify(data, null, 2).slice(0, 4000)
+          }]
+        };
+
       } catch (error) {
         return {
           isError: true,
-          content: [{ type: "text", text: `Could not check job: ${error.message}` }]
+          content: [{
+            type: "text",
+            text: error.message
+          }]
         };
       }
     }
@@ -162,17 +195,21 @@ app.all("/mcp", async (req, res) => {
     await server.connect(transport);
     await transport.handleRequest(req, res, req.body);
   } catch (error) {
-    console.error("MCP request failed:", error);
+    console.error("MCP error:", error);
+
     if (!res.headersSent) {
       res.status(500).json({
         jsonrpc: "2.0",
-        error: { code: -32603, message: "Internal server error" },
+        error: {
+          code: -32603,
+          message: "Internal server error"
+        },
         id: null
       });
     }
   }
 });
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Roblox Video Creator MCP listening on port ${PORT}`);
+app.listen(PORT, () => {
+  console.log(`Roblox Video Creator running on port ${PORT}`);
 });
